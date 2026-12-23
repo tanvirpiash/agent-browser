@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Agent Browser",
+  "version": "1.0.0",
+  "description": "Lets any AI agent CLI (OpenCode, Codex, Gemini, Antigravity, Claude Code...) control this browser through a local MCP bridge.",
+  "permissions": ["tabs", "scripting", "debugger", "alarms", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Agent Browser", "default_popup": "popup.html" }
+}
