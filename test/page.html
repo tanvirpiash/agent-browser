@@ -1,4 +1,39 @@
-<!doctype html><title>Test Form</title><h1>Test page</h1><p>Some intro text.</p>
-<form onsubmit="event.preventDefault();document.getElementById('out').textContent='Submitted: '+q.value+' / '+c.value">
-<input id="q" placeholder="Search here"> <select id="c"><option>Red</option><option>Blue</option></select>
-<button>Go</button></form><div id="out"></div><a href="#x">A link</a><input id="after">
+<!doctype html><html><head><meta charset="utf-8"><title>Test Form</title>
+<style>
+  #drop{width:200px;height:80px;border:2px dashed #888;margin:8px 0}
+  #tip{display:none} #hov:hover + #tip{display:inline}
+  #far{margin-top:1500px}
+</style></head><body>
+<h1>Test page</h1><p>Some intro text with a <a href="#x">A link</a> inside.</p>
+<form id="f" onsubmit="event.preventDefault();document.getElementById('out').textContent='Submitted: '+q.value+' / '+c.value">
+  <label for="q">Search</label> <input id="q" placeholder="Search here">
+  <select id="c"><option>Red</option><option value="b">Blue</option></select>
+  <label><input type="checkbox" id="agree"> I agree</label>
+  <input type="password" id="pw" value="secret123">
+  <button>Go</button>
+</form>
+<div id="out"></div>
+<div id="ed" contenteditable="true" aria-label="Notes"></div>
+<input type="file" id="file" multiple onchange="document.getElementById('files').textContent='Files: '+[...this.files].map(f=>f.name+':'+f.size).join(',')">
+<div id="files"></div>
+<div id="drop" ondragover="event.preventDefault()" ondrop="event.preventDefault();this.textContent='Dropped: '+[...event.dataTransfer.files].map(f=>f.name+':'+f.type).join(',')">Drop here</div>
+<button id="hold" onmousedown="this.t=Date.now()" onmouseup="this.textContent='Held '+((Date.now()-this.t)/1000).toFixed(1)+'s'">Hold me</button>
+<button id="ask" onclick="this.textContent = confirm('Really?') ? 'Confirmed' : 'Cancelled'">Ask me</button>
+<button id="dirty" onclick="window.onbeforeunload=(e)=>{e.preventDefault();return 'x'};this.textContent='Dirty'">Make dirty</button>
+<span id="hov">Hover target</span><span id="tip">Tooltip shown</span>
+<button id="log" onclick="console.log('hello from page', {n: 1});console.error('bad thing happened');fetch('/page.html?token=abc&x=1')">Log</button>
+<div id="ctx" oncontextmenu="event.preventDefault();this.textContent='Right clicked'">Right click me</div>
+<div id="dbl" ondblclick="this.textContent='Double clicked'">Double click me</div>
+<iframe id="fr" title="Inner frame" srcdoc="<button onclick=&quot;this.textContent='Inner clicked'&quot;>Inner button</button>" style="width:200px;height:50px"></iframe>
+<div id="host"></div>
+<p id="far">Far away paragraph</p>
+<script>
+  // shadow DOM widget
+  const sr = document.getElementById('host').attachShadow({ mode: 'open' });
+  sr.innerHTML = '<button onclick="this.textContent=\'Shadow clicked\'">Shadow button</button>';
+  // WebMCP: a page tool (polyfill of document.modelContext)
+  const tools = [{ name: 'add_numbers', description: 'Add two numbers', inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } } },
+    execute: async ({ a, b }) => ({ sum: a + b }) }];
+  document.modelContext = { getTools: async () => tools, executeTool: async (t, input) => t.execute(input) };
+</script>
+</body></html>

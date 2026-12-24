@@ -1,10 +1,21 @@
 {
   "manifest_version": 3,
   "name": "Agent Browser",
-  "version": "1.0.0",
-  "description": "Lets any AI agent CLI (OpenCode, Codex, Gemini, Antigravity, Claude Code...) control this browser through a local MCP bridge.",
-  "permissions": ["tabs", "scripting", "debugger", "alarms", "storage"],
+  "version": "2.0.0",
+  "description": "Lets any AI agent CLI (OpenCode, Codex, Gemini, Antigravity, Claude Code...) control this browser through a local bridge.",
+  "minimum_chrome_version": "121",
+  "permissions": ["tabs", "tabGroups", "scripting", "debugger", "alarms", "storage", "downloads"],
   "host_permissions": ["<all_urls>"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Agent Browser", "default_popup": "popup.html" }
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Agent Browser", "default_popup": "ui/popup.html" },
+  "content_scripts": [
+    { "matches": ["<all_urls>"], "js": ["content/page.js"], "run_at": "document_idle", "all_frames": false },
+    { "matches": ["<all_urls>"], "js": ["content/indicator.js"], "run_at": "document_idle", "all_frames": false }
+  ],
+  "commands": {
+    "stop-agent": {
+      "suggested_key": { "default": "Ctrl+Shift+Period", "mac": "Command+Shift+Period" },
+      "description": "Stop the agent"
+    }
+  }
 }

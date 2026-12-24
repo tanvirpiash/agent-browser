@@ -5,16 +5,16 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebSocket, WebSocketServer } from "ws";
-import { z } from "zod";
+import { TOOLS, prepareInput, saveFiles } from "./tools.js";
 
 const PORT = Number(process.env.AGENT_BROWSER_PORT || 18765);
 const log = (...a) => console.error("[agent-browser]", ...a); // stdout is reserved for MCP
 
 // ---------------------------------------------------------------- bridge
-// The first MCP server process to start becomes the HUB: it owns the port, and the
-// extension connects to it. Any later process (another CLI / another session) becomes
-// a PEER: it connects to the hub, which relays its calls to the extension. If the hub
-// exits, a peer takes over. So any number of agent CLIs can share one browser.
+// The first process to start becomes the HUB: it owns the port, and the extension
+// connects to it. Any later process (another CLI / another session) becomes a PEER:
+// it connects to the hub, which relays its calls to the extension. If the hub exits,
+// a peer takes over. So any number of agent CLIs can share one browser.
 const CLIENT = `${process.env.AGENT_BROWSER_NAME || "agent"}-${process.pid}`;
 let role = null; // "hub" | "peer"
 let ext = null; // hub: extension socket
@@ -38,6 +38,7 @@ function becomeHub() {
   const wss = new WebSocketServer({
     host: "127.0.0.1",
     port: PORT,
+    maxPayload: 256 * 1024 * 1024,
     // Web pages always send an Origin header, so they are refused. Allowed: the
     // extension (chrome-extension://) and local peer processes (no Origin).
     verifyClient: ({ origin }) => !origin || origin.startsWith("chrome-extension://"),
@@ -59,8 +60,12 @@ function becomeHub() {
     }
     sock.on("message", async (data) => {
       let msg;
-      try { msg = JSON.parse(data); } catch { return; }
-      if (msg.type === "ping") return;
+      try {
+        msg = JSON.parse(data);
+      } catch {
+        return;
+      }
+      if (msg.type === "ping" || msg.type === "hello") return;
       if (isExt) {
         const r = routes.get(msg.id);
         if (r) {
@@ -97,14 +102,16 @@ function becomeHub() {
 
 function becomePeer() {
   role = null;
-  const sock = new WebSocket(`ws://127.0.0.1:${PORT}`);
+  const sock = new WebSocket(`ws://127.0.0.1:${PORT}`, { maxPayload: 256 * 1024 * 1024 });
   sock.on("open", () => {
     role = "peer";
     hubSock = sock;
     log("connected to hub as peer");
   });
   sock.on("message", (data) => {
-    try { settle(JSON.parse(data)); } catch {}
+    try {
+      settle(JSON.parse(data));
+    } catch {}
   });
   sock.on("error", () => {});
   sock.on("close", () => {
@@ -131,13 +138,14 @@ async function waitForExtension(ms = 35000) {
   }
 }
 
-async function call(method, params = {}, timeout = 60000) {
+// Permission prompts wait for the user, so allow plenty of time.
+async function call(method, params = {}, timeout = 360000) {
   await waitForExtension();
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new Error(`Timed out waiting for browser (${method})`));
+      reject(new Error(`Timed out waiting for the browser (${params.name || method})`));
     }, timeout);
     pending.set(id, { resolve, reject, timer });
     const msg = JSON.stringify({ id, method, params: { ...params, _client: CLIENT } });
@@ -156,129 +164,19 @@ if (DAEMON) {
 becomeHub();
 
 // ---------------------------------------------------------------- MCP tools
-const server = new McpServer({ name: "agent-browser", version: "1.0.0" });
+const server = new McpServer({ name: "agent-browser", version: "2.0.0" });
 
-const text = (t) => ({ content: [{ type: "text", text: typeof t === "string" ? t : JSON.stringify(t, null, 2) }] });
-
-function tool(name, description, shape, handler) {
-  server.registerTool(name, { description, inputSchema: shape }, async (args) => {
+for (const [name, def] of Object.entries(TOOLS)) {
+  server.registerTool(name, { description: def.description, inputSchema: def.input }, async (args) => {
     try {
-      return await handler(args ?? {});
+      const input = prepareInput(name, args ?? {});
+      const r = saveFiles(await call("tool", { name, input }));
+      return { content: r.content.length ? r.content : [{ type: "text", text: "Done." }], isError: !!r.isError };
     } catch (e) {
       return { isError: true, content: [{ type: "text", text: `Error: ${e.message}` }] };
     }
   });
 }
-
-const simple = (method) => async (args) => text(await call(method, args));
-
-tool(
-  "browser_tabs",
-  "List open browser tabs. The tab marked current:true is the one all other browser_* tools act on (each agent session has its own current tab).",
-  {},
-  simple("tabs")
-);
-tool(
-  "browser_new_tab",
-  "Open a new tab (optionally at a URL) and make it the current tab.",
-  { url: z.string().optional().describe("URL to open") },
-  simple("newTab")
-);
-tool(
-  "browser_select_tab",
-  "Make a tab the current tab (and bring it to front).",
-  { tabId: z.number().describe("Tab id from browser_tabs") },
-  simple("selectTab")
-);
-tool("browser_close_tab", "Close a tab.", { tabId: z.number().optional().describe("Defaults to the current tab") }, simple("closeTab"));
-tool(
-  "browser_navigate",
-  "Go to a URL in the current tab, or use 'back', 'forward', 'reload'. Waits for the page to load.",
-  { url: z.string().describe("Full URL, or 'back' | 'forward' | 'reload'") },
-  simple("navigate")
-);
-tool(
-  "browser_snapshot",
-  "Read the current page as text. Interactive elements are listed as [ref] role \"name\". " +
-    "Use the ref numbers with browser_click / browser_type / browser_select. ALWAYS take a new snapshot after the page changes; old refs become invalid.",
-  {
-    viewportOnly: z.boolean().optional().describe("Only include what is visible on screen (smaller output)"),
-    maxChars: z.number().optional().describe("Max characters to return (default 25000)"),
-  },
-  simple("snapshot")
-);
-tool(
-  "browser_click",
-  "Click an element by its ref from browser_snapshot (or at x,y viewport coordinates).",
-  {
-    ref: z.number().optional(),
-    x: z.number().optional(),
-    y: z.number().optional(),
-    double: z.boolean().optional().describe("Double click"),
-  },
-  simple("click")
-);
-tool(
-  "browser_type",
-  "Type text into an input/textarea/editable element by ref. Clears it first unless clear=false. Set submit=true to press Enter afterwards.",
-  {
-    ref: z.number(),
-    text: z.string(),
-    clear: z.boolean().optional(),
-    submit: z.boolean().optional(),
-  },
-  simple("type")
-);
-tool(
-  "browser_press_key",
-  "Press a key on the focused element, e.g. Enter, Tab, Escape, Backspace, ArrowDown, PageDown, or a combo like Control+a.",
-  { key: z.string() },
-  simple("pressKey")
-);
-tool(
-  "browser_select",
-  "Choose an option in a <select> dropdown by its visible text or value.",
-  { ref: z.number(), option: z.string() },
-  simple("select")
-);
-tool("browser_hover", "Move the mouse over an element by ref.", { ref: z.number() }, simple("hover"));
-tool(
-  "browser_scroll",
-  "Scroll the page (direction up/down/top/bottom) or scroll an element into view (ref).",
-  {
-    direction: z.enum(["up", "down", "top", "bottom"]).optional(),
-    ref: z.number().optional(),
-    amount: z.number().optional().describe("Pixels, default ~80% of the screen"),
-  },
-  simple("scroll")
-);
-tool(
-  "browser_get_text",
-  "Get the plain visible text of the page (no refs). Good for reading articles/results.",
-  { maxChars: z.number().optional() },
-  simple("getText")
-);
-tool(
-  "browser_wait",
-  "Wait for some text to appear on the page, or just wait a number of seconds.",
-  { text: z.string().optional(), seconds: z.number().optional().describe("Max wait / plain wait, default 10") },
-  async (args) => text(await call("wait", args, ((args.seconds ?? 10) + 5) * 1000))
-);
-tool(
-  "browser_eval",
-  "Run a JavaScript expression in the page and return its (JSON) result. Use for things the other tools cannot do.",
-  { expression: z.string() },
-  simple("eval")
-);
-tool(
-  "browser_screenshot",
-  "Take a screenshot of the visible part of the current tab. Only useful if your model can see images.",
-  {},
-  async () => {
-    const r = await call("screenshot");
-    return { content: [{ type: "image", data: r.data, mimeType: r.mimeType }] };
-  }
-);
 
 if (DAEMON) await new Promise(() => {}); // no MCP in daemon mode
 await server.connect(new StdioServerTransport());

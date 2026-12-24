@@ -1,0 +1,46 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{font:13px system-ui,sans-serif;width:300px;margin:12px;color:#222}
+h1{font-size:15px;margin:0 0 8px}
+.on{color:#1a7f37;font-weight:600}.off{color:#c62828;font-weight:600}
+fieldset{border:1px solid #ddd;border-radius:8px;margin:10px 0;padding:6px 10px 8px}
+legend{font-weight:600;padding:0 4px}
+label{display:block;margin:4px 0;cursor:pointer}
+small{color:#666}
+ul{list-style:none;padding:0;margin:4px 0;max-height:110px;overflow:auto}
+li{display:flex;justify-content:space-between;align-items:center;padding:2px 0}
+li button{border:none;background:none;color:#c62828;cursor:pointer;font-size:14px}
+.row{display:flex;gap:6px;margin-top:4px}
+.row input{flex:1;padding:4px;border:1px solid #ccc;border-radius:5px}
+button.b{padding:6px 10px;border:1px solid #ccc;border-radius:6px;background:#f6f6f6;cursor:pointer}
+button.stop{background:#dc2626;color:#fff;border-color:#dc2626}
+.btns{display:flex;gap:6px;margin-top:8px}.btns button{flex:1}
+#msg{color:#555;margin-top:6px;min-height:1em}
+</style></head><body>
+<h1>Agent Browser</h1>
+<div>Hub: <span id="s">...</span></div>
+
+<fieldset><legend>Permissions</legend>
+  <label><input type="radio" name="mode" value="ask"> Ask before acting on a new site</label>
+  <label><input type="radio" name="mode" value="act"> Act without asking</label>
+  <small>Allowed sites:</small><ul id="allowed"></ul>
+</fieldset>
+
+<fieldset><legend>Blocked sites</legend>
+  <small>Agents can never use these sites.</small>
+  <ul id="blocked"></ul>
+  <div class="row"><input id="newBlock" placeholder="example.com"><button class="b" id="addBlock">Add</button></div>
+</fieldset>
+
+<label><input type="checkbox" id="indicator"> Show glow, cursor and Stop button while an agent works</label>
+<label><input type="checkbox" id="hideSecrets"> Hide secrets in JavaScript results
+  <small>(cookies, login tokens, API keys, passwords)</small></label>
+
+<div class="btns">
+  <button class="b" id="share">Let agent use this tab</button>
+  <button class="b stop" id="stop">Stop agents</button>
+</div>
+<div class="btns"><button class="b" id="r">Reconnect</button></div>
+<div id="msg"></div>
+<script src="popup.js"></script>
+</body></html>
